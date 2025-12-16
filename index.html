@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Metras!</title>
+
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-main: #2e3440;
+      --bg-panel: #3b4252;
+      --bg-light: #4c566a;
+      --text-main: #eceff4;
+      --text-muted: #d8dee9;
+      --accent-blue: #81a1c1;
+      --accent-green: #8fbcbb;
+    }
+
+    body {
+      background: var(--bg-main);
+      color: var(--text-main);
+      height: 100vh;
+      overflow: hidden;
+    }
+
+    .table-wrapper {
+      width: 100%;
+      max-width: 80vh;
+      aspect-ratio: 1 / 1;
+      position: relative;
+    }
+
+    .table-area {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: radial-gradient(circle, #4c566a, #3b4252);
+      box-shadow: inset 0 0 60px rgba(0,0,0,.6);
+    }
+
+    .player {
+      position: absolute;
+      transform: translate(-50%, -50%);
+      text-align: center;
+      z-index: 2;
+      max-width: 100px;
+    }
+
+    .player.active {
+      border: 2px solid var(--accent-green);
+      border-radius: 12px;
+      padding: 4px;
+      box-shadow: 0 0 20px rgba(143,188,187,.6);
+    }
+
+    .player-inner {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+    }
+
+    .avatar {
+      width: 64px;
+      height: 64px;
+      border-radius: 50%;
+      border: 2px solid var(--accent-blue);
+      opacity: .4;
+    }
+
+    .player.online .avatar {
+      opacity: 1;
+      border-color: var(--accent-green);
+    }
+
+    .player-name { font-size: 13px; }
+    .player-status { font-size: 12px; color: var(--text-muted); }
+
+    .hand {
+      display: flex;
+      gap: 6px;
+      margin-top: 6px;
+    }
+
+    .card {
+      width: 42px;
+      height: 60px;
+      border-radius: 6px;
+      background: linear-gradient(#eceff4, #d8dee9);
+      color: #2e3440;
+      font-weight: bold;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 4px 8px rgba(0,0,0,.4);
+      user-select: none;
+      cursor: default;
+    }
+
+    .card.dragging { opacity: .6; transform: scale(1.1); }
+    .card.fly {
+      position: fixed;
+      pointer-events: none;
+      animation: fly-to-stack .5s forwards ease-in-out;
+      z-index: 1000;
+    }
+
+    @keyframes fly-to-stack {
+      to {
+        transform: translate(var(--dx), var(--dy)) scale(.6);
+        opacity: 0;
+      }
+    }
+
+    .stack {
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      width: 120px;
+      height: 160px;
+      cursor: pointer;
+    }
+
+    .stack.drag-over {
+      box-shadow: 0 0 20px rgba(129,161,193,.8);
+    }
+
+    .stack .card {
+      position: absolute;
+      top: 0;
+      left: 0;
+    }
+
+    .logs {
+      height: 160px;
+      overflow-y: auto;
+      background: var(--bg-panel);
+      border-radius: 8px;
+      padding: 10px;
+      font-size: 13px;
+    }
+
+    #stackModalOverlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(0,0,0,.7);
+      z-index: 2000;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #stackModal {
+      background: var(--bg-panel);
+      border-radius: 12px;
+      padding: 20px;
+      width: 340px;
+      color: var(--text-main);
+    }
+
+    #stackCards {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      max-height: 200px;
+      overflow-y: auto;
+      background: var(--bg-main);
+      padding: 10px;
+      border-radius: 8px;
+    }
+  </style>
+</head>
+
+<body>
+<div class="container-fluid h-100">
+  <div class="row h-100">
+    <div class="col-md-2 p-3">
+      <h6>Game Log</h6>
+      <div id="logs" class="logs"></div>
+    </div>
+
+    <div class="col-md-8 d-flex align-items-center justify-content-center">
+      <div class="table-wrapper" id="tableWrapper">
+        <div class="table-area" id="tableArea">
+          <div id="stack" class="stack"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="col-md-2 p-3">
+      <div><strong>Game ID:</strong> <span id="gameIdLabel"></span></div>
+      <div><strong>Player ID:</strong> <span id="playerIdLabel"></span></div>
+    </div>
+  </div>
+</div>
+
+<div id="stackModalOverlay">
+  <div id="stackModal">
+    <h5>Stack Cards</h5>
+    <div id="stackCards"></div>
+    <div class="d-flex gap-2 mt-2">
+      <button id="take3Btn" class="btn btn-primary w-100">Take 3</button>
+      <button id="takeAllBtn" class="btn btn-success w-100">Take All</button>
+    </div>
+    <button id="closeModalBtn" class="btn btn-secondary w-100 mt-2">Close</button>
+  </div>
+</div>
+
+<script>
+const gameId = "game1";
+const playerId = "p1";
+
+let gameState = {
+  gameId,
+  stack: ["C2","D5","H7","S9","CK","DA","H3"],
+  players: [
+    { playerId:"p1", username:"tomas", online:true, cards:["H8","H10"], cardCount:2 },
+    { playerId:"p2", username:"anna", online:true, cards:[], cardCount:5 },
+    { playerId:"p3", username:"mark", online:false, cards:[], cardCount:4 },
+    { playerId:"p4", username:"market", online:false, cards:[], cardCount:4 },
+    { playerId:"p5", username:"m", online:true, cards:[], cardCount:4 }
+  ],
+  logs:["Game loaded"]
+};
+
+function render() {
+  gameIdLabel.textContent = gameState.gameId;
+  playerIdLabel.textContent = playerId;
+  renderStack();
+  renderTable();
+  logs.innerHTML = gameState.logs.map(l=>`<div>${l}</div>`).join("");
+}
+
+function renderStack() {
+  stack.innerHTML="";
+  [...gameState.stack].reverse().forEach((c,i)=>{
+    const d=document.createElement("div");
+    d.className="card";
+    d.style.top=i*2+"px";
+    d.style.left=i*2+"px";
+    d.textContent=c;
+    stack.appendChild(d);
+  });
+}
+
+function renderTable() {
+  tableArea.querySelectorAll(".player").forEach(p=>p.remove());
+
+  const size = tableWrapper.clientWidth;
+  const center = size/2;
+  const radius = size/2 - 120;
+
+  const players = gameState.players;
+  const activeIndex = players.findIndex(p=>p.playerId===playerId);
+  const step = (2*Math.PI)/players.length;
+
+  players.forEach((p,i)=>{
+    const rel=(i-activeIndex+players.length)%players.length;
+    const angle=Math.PI/2-rel*step;
+
+    const div=document.createElement("div");
+    div.className="player "+(p.online?"online":"")+(p.playerId===playerId?" active":"");
+    div.style.left=center+radius*Math.cos(angle)+"px";
+    div.style.top=center+radius*Math.sin(angle)+"px";
+
+    div.innerHTML=`
+      <div class="player-inner">
+        <img class="avatar" src="./data/placeholder.jpg">
+        <div class="player-name">${p.username}</div>
+        <div class="player-status">${p.online?"online":"offline"}</div>
+        ${
+          p.playerId===playerId
+            ? `<div class="hand">${p.cards.map(c=>`<div class="card" draggable="true" data-card="${c}">${c}</div>`).join("")}</div>`
+            : `<div class="card-count">${p.cardCount} cards</div>`
+        }
+      </div>`;
+    tableArea.appendChild(div);
+  });
+
+  setupDragDrop();
+}
+
+function setupDragDrop() {
+  document.querySelectorAll(".hand .card").forEach(card=>{
+    card.addEventListener("dragstart",e=>{
+      card.classList.add("dragging");
+      e.dataTransfer.setData("card",card.dataset.card);
+    });
+    card.addEventListener("dragend",()=>card.classList.remove("dragging"));
+  });
+
+  stack.ondragover=e=>{e.preventDefault();stack.classList.add("drag-over");};
+  stack.ondragleave=()=>stack.classList.remove("drag-over");
+  stack.ondrop=e=>{
+    e.preventDefault();
+    stack.classList.remove("drag-over");
+
+    const cardCode=e.dataTransfer.getData("card");
+    const player=gameState.players.find(p=>p.playerId===playerId);
+    const idx=player.cards.indexOf(cardCode);
+    if(idx<0) return;
+
+    const cardDiv=document.querySelector(`[data-card="${cardCode}"]`);
+    const cr=cardDiv.getBoundingClientRect();
+    const sr=stack.getBoundingClientRect();
+
+    const fly=cardDiv.cloneNode(true);
+    fly.style.left=cr.left+"px";
+    fly.style.top=cr.top+"px";
+    fly.style.setProperty("--dx",sr.left-cr.left+"px");
+    fly.style.setProperty("--dy",sr.top-cr.top+"px");
+    fly.classList.add("fly");
+    document.body.appendChild(fly);
+
+    fly.onanimationend=()=>{
+      fly.remove();
+      player.cards.splice(idx,1);
+      gameState.stack.unshift(cardCode);
+      gameState.logs.unshift(`Player ${player.username} played ${cardCode}`);
+      render();
+    };
+  };
+}
+
+/* Stack modal */
+stack.onclick=()=>{
+  if(!gameState.stack.length) return;
+  stackModalOverlay.style.display="flex";
+  stackCards.innerHTML=gameState.stack.map(c=>`<div class="card">${c}</div>`).join("");
+  take3Btn.disabled=gameState.stack.length<3;
+};
+
+take3Btn.onclick=()=>takeCards(3);
+takeAllBtn.onclick=()=>takeCards(gameState.stack.length);
+closeModalBtn.onclick=()=>stackModalOverlay.style.display="none";
+
+function takeCards(n){
+  const player=gameState.players.find(p=>p.playerId===playerId);
+  const taken=gameState.stack.splice(0,n);
+  player.cards.push(...taken);
+  gameState.logs.unshift(`Player ${player.username} took ${taken.length} card(s)`);
+  stackModalOverlay.style.display="none";
+  render();
+}
+
+new ResizeObserver(renderTable).observe(tableWrapper);
+render();
+</script>
+</body>
+</html>
